@@ -4,6 +4,8 @@ import 'package:package_info_plus/package_info_plus.dart';
 import '../constants/app_colors.dart';
 import '../models/app_settings.dart';
 import '../services/app_settings_service.dart';
+import '../services/record_backup_service.dart';
+import '../services/record_service.dart';
 
 /// アプリ全体の設定を変更する画面
 class SettingsPage extends StatefulWidget {
@@ -17,6 +19,12 @@ class _SettingsPageState extends State<SettingsPage> {
   final AppSettingsService _settingsService =
       AppSettingsService();
 
+  final RecordBackupService _backupService =
+      RecordBackupService();
+
+  final RecordService _recordService =
+      RecordService();
+
   /// 現在のアプリ設定
   AppSettings _settings = const AppSettings();
 
@@ -28,6 +36,16 @@ class _SettingsPageState extends State<SettingsPage> {
 
   /// 設定の保存中かどうか
   bool _isSaving = false;
+
+  /// Recordsのエクスポート中かどうか
+  bool _isExporting = false;
+
+  /// Recordsのインポート中かどうか
+  bool _isImporting = false;
+
+  /// Recordsのバックアップ・復元処理中かどうか
+  bool get _isBackupProcessing =>
+      _isExporting || _isImporting;
 
   /// 読み込みエラーメッセージ
   String? _errorMessage;
@@ -96,7 +114,9 @@ class _SettingsPageState extends State<SettingsPage> {
 
   /// Sound Effects の設定を変更・保存する
   Future<void> _updateSoundEffects(bool enabled) async {
-    if (_isSaving || _isLoading) {
+    if (_isSaving ||
+        _isLoading ||
+        _isBackupProcessing) {
       return;
     }
 
@@ -146,7 +166,9 @@ class _SettingsPageState extends State<SettingsPage> {
 
   /// Vibration の設定を変更・保存する
   Future<void> _updateVibration(bool enabled) async {
-    if (_isSaving || _isLoading) {
+    if (_isSaving ||
+        _isLoading ||
+        _isBackupProcessing) {
       return;
     }
 
@@ -194,8 +216,318 @@ class _SettingsPageState extends State<SettingsPage> {
     }
   }
 
+  /// RecordsをJSONファイルにエクスポートする
+  Future<void> _exportRecords() async {
+    if (_isBackupProcessing ||
+        _isSaving ||
+        _isLoading) {
+      return;
+    }
+
+    setState(() {
+      _isExporting = true;
+    });
+
+    try {
+      final savedUri =
+          await _backupService.exportRecords();
+
+      if (!mounted) {
+        return;
+      }
+
+      // ファイル選択画面でキャンセルされた場合
+      if (savedUri == null) {
+        return;
+      }
+
+      _showSuccessMessage(
+        'Records exported successfully.',
+      );
+    } catch (e) {
+      if (!mounted) {
+        return;
+      }
+
+      _showErrorMessage(
+        'Could not export Records.',
+      );
+
+      debugPrint('Records export error: $e');
+    } finally {
+      if (mounted) {
+        setState(() {
+          _isExporting = false;
+        });
+      }
+    }
+  }
+
+  /// Recordsのインポートを実行する
+  Future<void> _importRecords() async {
+    if (_isBackupProcessing ||
+        _isSaving ||
+        _isLoading) {
+      return;
+    }
+
+    setState(() {
+      _isImporting = true;
+    });
+
+    try {
+      // JSONファイルを選択して読み込む
+      // この段階では現在のRecordsは変更されない
+      final records =
+          await _backupService.importRecords();
+
+      if (!mounted) {
+        return;
+      }
+
+      // ファイル選択がキャンセルされた場合
+      if (records == null) {
+        return;
+      }
+
+      // 復元前の確認ダイアログ
+      final shouldImport =
+          await _showImportConfirmationDialog();
+
+      if (!mounted) {
+        return;
+      }
+
+      // キャンセルされた場合は何も変更しない
+      if (shouldImport != true) {
+        return;
+      }
+
+      // 現在のRecordsをバックアップ内のRecordsに置き換える
+      final success =
+          await _recordService.replaceAllRecords(records);
+
+      if (!mounted) {
+        return;
+      }
+
+      if (success) {
+        _showSuccessMessage(
+          '${records.length} Records imported successfully.',
+        );
+      } else {
+        _showErrorMessage(
+          'Could not import Records. '
+          'Your existing Records may not have been restored.',
+        );
+      }
+    } on FormatException catch (e) {
+      if (!mounted) {
+        return;
+      }
+
+      _showErrorMessage(
+        'Invalid backup file. '
+        'Please select a valid Records backup.',
+      );
+
+      debugPrint('Records import format error: $e');
+    } catch (e) {
+      if (!mounted) {
+        return;
+      }
+
+      _showErrorMessage(
+        'Could not import Records.',
+      );
+
+      debugPrint('Records import error: $e');
+    } finally {
+      if (mounted) {
+        setState(() {
+          _isImporting = false;
+        });
+      }
+    }
+  }
+
+  /// Recordsの復元前に確認ダイアログを表示する
+  Future<bool?> _showImportConfirmationDialog() {
+    return showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (dialogContext) {
+        return Dialog(
+          backgroundColor: Colors.transparent,
+          insetPadding: const EdgeInsets.symmetric(
+            horizontal: 24,
+            vertical: 24,
+          ),
+          child: Container(
+            width: double.infinity,
+            padding: const EdgeInsets.all(24),
+            decoration: BoxDecoration(
+              color: AppColors.cardBackground,
+              borderRadius: BorderRadius.circular(32),
+              border: Border.all(
+                color: AppColors.primary,
+                width: 2.5,
+              ),
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                // タイトル
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    const Icon(
+                      Icons.file_download_outlined,
+                      size: 32,
+                      color: AppColors.primary,
+                    ),
+                    const SizedBox(width: 12),
+                    Flexible(
+                      child: Text(
+                        'Import Records',
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(
+                          color: AppColors.primary,
+                          fontSize: 24,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+
+                const SizedBox(height: 24),
+
+                // 区切り線
+                Container(
+                  width: double.infinity,
+                  height: 1,
+                  color: AppColors.primary,
+                ),
+
+                const SizedBox(height: 28),
+
+                // 確認メッセージ
+                const Text(
+                  'Replace all current Records '
+                  'with backup Records?',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    color: Colors.white,
+                    fontSize: 16,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+
+                const SizedBox(height: 24),
+
+                // 注意メッセージ
+                const Text(
+                  'This cannot be undone.',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    color: Colors.white,
+                    fontSize: 16,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+
+                const SizedBox(height: 32),
+
+                // Cancel / Import ボタン
+                Row(
+                  children: [
+                    Expanded(
+                      child: SizedBox(
+                        height: 64,
+                        child: OutlinedButton(
+                          onPressed: () {
+                            Navigator.of(
+                              dialogContext,
+                            ).pop(false);
+                          },
+                          style: OutlinedButton.styleFrom(
+                            foregroundColor: Colors.white,
+                            side: const BorderSide(
+                              color: AppColors.primary,
+                              width: 2,
+                            ),
+                            shape: RoundedRectangleBorder(
+                              borderRadius:
+                                  BorderRadius.circular(24),
+                            ),
+                          ),
+                          child: const Text(
+                            'Cancel',
+                            style: TextStyle(
+                              color: Colors.white,
+                              fontSize: 18,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+
+                    const SizedBox(width: 16),
+
+                    Expanded(
+                      child: SizedBox(
+                        height: 64,
+                        child: ElevatedButton(
+                          onPressed: () {
+                            Navigator.of(
+                              dialogContext,
+                            ).pop(true);
+                          },
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor:
+                                AppColors.primaryLight,
+                            foregroundColor: Colors.white,
+                            elevation: 0,
+                            shape: RoundedRectangleBorder(
+                              borderRadius:
+                                  BorderRadius.circular(24),
+                            ),
+                          ),
+                          child: const Text(
+                            'Import',
+                            style: TextStyle(
+                              color: Colors.white,
+                              fontSize: 18,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+
   /// エラーメッセージを表示する
   void _showErrorMessage(String message) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(message),
+        backgroundColor: AppColors.cardBackground,
+      ),
+    );
+  }
+
+  /// 成功メッセージを表示する
+  void _showSuccessMessage(String message) {
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(message),
@@ -297,6 +629,74 @@ class _SettingsPageState extends State<SettingsPage> {
     );
   }
 
+  /// Save Records / Restore Records のカード
+  Widget _buildBackupActionCard({
+    required IconData icon,
+    required String title,
+    required VoidCallback? onTap,
+    required bool isLoading,
+  }) {
+    return Container(
+      width: double.infinity,
+      decoration: BoxDecoration(
+        color: AppColors.cardBackground,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(
+          color: AppColors.primary,
+          width: 1.5,
+        ),
+      ),
+      child: Material(
+        color: Colors.transparent,
+        borderRadius: BorderRadius.circular(12),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(12),
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Row(
+              children: [
+                Icon(
+                  icon,
+                  size: 28,
+                  color: AppColors.primary,
+                ),
+                const SizedBox(width: 14),
+                Expanded(
+                  child: Text(
+                    title,
+                    style: const TextStyle(
+                      color: AppColors.primary,
+                      fontSize: 16,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                ),
+
+                // 実行中のカードだけロード中マークを表示
+                if (isLoading)
+                  const SizedBox(
+                    width: 20,
+                    height: 20,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      color: AppColors.primary,
+                    ),
+                  )
+                else
+                  const Icon(
+                    Icons.chevron_right,
+                    color: AppColors.primary,
+                    size: 24,
+                  ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   /// 設定読み込みエラー表示
   Widget _buildErrorMessage() {
     return Container(
@@ -341,6 +741,9 @@ class _SettingsPageState extends State<SettingsPage> {
 
   @override
   Widget build(BuildContext context) {
+    final isBusy =
+        _isSaving || _isBackupProcessing;
+
     return Scaffold(
       backgroundColor: AppColors.background,
       appBar: AppBar(
@@ -373,12 +776,17 @@ class _SettingsPageState extends State<SettingsPage> {
               else if (_errorMessage != null)
                 _buildErrorMessage()
               else ...[
+                // App Version
+                _buildVersionCard(),
+
+                const SizedBox(height: 12),
+
                 // Sound Effects
                 _buildSettingCard(
                   icon: Icons.volume_up_outlined,
                   title: 'Sound Effects',
                   value: _settings.soundEffectsEnabled,
-                  onChanged: _isSaving
+                  onChanged: isBusy
                       ? null
                       : _updateSoundEffects,
                 ),
@@ -390,15 +798,34 @@ class _SettingsPageState extends State<SettingsPage> {
                   icon: Icons.vibration,
                   title: 'Vibration',
                   value: _settings.vibrationEnabled,
-                  onChanged: _isSaving
+                  onChanged: isBusy
                       ? null
                       : _updateVibration,
                 ),
 
-                const SizedBox(height: 20),
+                const SizedBox(height: 12),
 
-                // App Version
-                _buildVersionCard(),
+                // Save Records
+                _buildBackupActionCard(
+                  icon: Icons.file_upload_outlined,
+                  title: 'Save Records',
+                  onTap: isBusy
+                      ? null
+                      : _exportRecords,
+                  isLoading: _isExporting,
+                ),
+
+                const SizedBox(height: 12),
+
+                // Restore Records
+                _buildBackupActionCard(
+                  icon: Icons.file_download_outlined,
+                  title: 'Restore Records',
+                  onTap: isBusy
+                      ? null
+                      : _importRecords,
+                  isLoading: _isImporting,
+                ),
               ],
             ],
           ),

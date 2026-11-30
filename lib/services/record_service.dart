@@ -225,4 +225,164 @@ class RecordService {
       }
     }
   }
+
+  /// すべてのRecordsを一括置き換えする。
+  ///
+  /// ・既存のRecordsをすべて置き換える。
+  /// ・Sound EffectsやVibrationなどの設定データには触れない。
+  /// ・重複した記録がある場合は置き換えを行わない。
+  /// ・保存途中で失敗した場合は、変更前のRecordsへの復元を試みる。
+  ///
+  /// 成功した場合は true、保存に失敗した場合は false を返す。
+  Future<bool> replaceAllRecords(
+    List<PuzzleRecord> records,
+  ) async {
+    final prefs = await SharedPreferences.getInstance();
+
+    // 置き換え前に、受け取ったRecordsの重複を確認する。
+    final recordKeys = <String>{};
+
+    for (final record in records) {
+      final key = _getRecordKey(record);
+
+      if (!recordKeys.add(key)) {
+        return false;
+      }
+    }
+
+    // 書き込み用JSONを先に作成する。
+    // この段階では既存データを変更しない。
+    final newRecordData = <String, String>{};
+
+    for (final record in records) {
+      final key = _getRecordKey(record);
+
+      newRecordData[key] = jsonEncode(record.toJson());
+    }
+
+    // 現在のRecordsだけを退避する。
+    // その他の設定データは対象に含めない。
+    final originalRecords = <String, Object?>{};
+
+    for (final key in prefs.getKeys()) {
+      if (key.startsWith(_recordPrefix)) {
+        originalRecords[key] = prefs.get(key);
+      }
+    }
+
+    try {
+      // 既存Recordsを削除する。
+      for (final key in originalRecords.keys) {
+        final removed = await prefs.remove(key);
+
+        if (!removed) {
+          final restored = await _restoreOriginalRecords(
+            prefs,
+            originalRecords,
+          );
+
+          if (!restored) {
+            throw StateError(
+              'Could not restore original records.',
+            );
+          }
+
+          return false;
+        }
+      }
+
+      // 新しいRecordsを保存する。
+      for (final entry in newRecordData.entries) {
+        final saved = await prefs.setString(
+          entry.key,
+          entry.value,
+        );
+
+        if (!saved) {
+          final restored = await _restoreOriginalRecords(
+            prefs,
+            originalRecords,
+          );
+
+          if (!restored) {
+            throw StateError(
+              'Could not restore original records.',
+            );
+          }
+
+          return false;
+        }
+      }
+
+      return true;
+    } catch (e) {
+      // 予期しないエラーが発生した場合も、
+      // 変更前のRecordsへの復元を試みる。
+      final restored = await _restoreOriginalRecords(
+        prefs,
+        originalRecords,
+      );
+
+      if (!restored) {
+        throw StateError(
+          'Record replacement failed and '
+          'original records could not be fully restored. '
+          'Original error: $e',
+        );
+      }
+
+      rethrow;
+    }
+  }
+
+  /// 置き換え前のRecordsをSharedPreferencesに復元する。
+  ///
+  /// Records以外のキーには触れない。
+  /// 復元に成功した場合は true を返す。
+  Future<bool> _restoreOriginalRecords(
+    SharedPreferences prefs,
+    Map<String, Object?> originalRecords,
+  ) async {
+    try {
+      // 現在存在するRecordsを削除する。
+      final currentKeys = prefs.getKeys().toList();
+
+      for (final key in currentKeys) {
+        if (key.startsWith(_recordPrefix)) {
+          await prefs.remove(key);
+        }
+      }
+
+      // 退避しておいたRecordsを元に戻す。
+      for (final entry in originalRecords.entries) {
+        final key = entry.key;
+        final value = entry.value;
+
+        bool restored;
+
+        if (value is String) {
+          restored = await prefs.setString(key, value);
+        } else if (value is bool) {
+          restored = await prefs.setBool(key, value);
+        } else if (value is int) {
+          restored = await prefs.setInt(key, value);
+        } else if (value is double) {
+          restored = await prefs.setDouble(key, value);
+        } else if (value is List<String>) {
+          restored = await prefs.setStringList(key, value);
+        } else {
+          // SharedPreferencesでサポートされない型の場合。
+          return false;
+        }
+
+        if (!restored) {
+          return false;
+        }
+      }
+
+      return true;
+    } catch (e) {
+      return false;
+    }
+  }
 }
