@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'package:google_mobile_ads/google_mobile_ads.dart';
 
 import 'constants/app_colors.dart';
 import 'constants/picture_options.dart';
@@ -13,8 +14,12 @@ import 'pages/records_page.dart';
 import 'pages/settings_page.dart';
 import 'services/puzzle_save_service.dart';
 
-void main() {
+Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+
+  // Google Mobile Ads SDKを初期化
+  await MobileAds.instance.initialize();
+
   runApp(const MyApp());
 }
 
