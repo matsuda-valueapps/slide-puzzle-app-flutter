@@ -1,4 +1,4 @@
-package com.example.slide_puzzle_app
+package com.slide_puzzle_app
 
 import io.flutter.embedding.android.FlutterActivity
 

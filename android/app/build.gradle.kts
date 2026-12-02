@@ -5,7 +5,7 @@ plugins {
 }
 
 android {
-    namespace = "com.example.slide_puzzle_app"
+    namespace = "com.slide_puzzle_app"
     compileSdk = flutter.compileSdkVersion
     ndkVersion = flutter.ndkVersion
 
@@ -15,24 +15,30 @@ android {
     }
 
     defaultConfig {
-        // TODO: Specify your own unique Application ID (https://developer.android.com/studio/build/application-id.html).
-        applicationId = "com.example.slide_puzzle_app"
-        // You can update the following values to match your application needs.
-        // For more information, see: https://flutter.dev/to/review-gradle-config.
+        // Application ID
+        applicationId = "com.slide_puzzle_app"
+
         minSdk = flutter.minSdkVersion
         targetSdk = flutter.targetSdkVersion
-        // Uses the version code from pubspec.yaml. When using split APKs, 1000 * ABI_VERSION
-        // is added automatically by Flutter. (https://developer.android.com/studio/build/configure-apk-splits#configure-APK-versions)
-        // You can force using the value of versionCode by specifying the `-P force-version-code-ignoring-abi=true`
-        // flag during build.
+
         versionCode = flutter.versionCode
         versionName = flutter.versionName
     }
 
     buildTypes {
         release {
-            // TODO: Add your own signing config for the release build.
-            // Signing with the debug keys for now, so `flutter run --release` works.
+            // R8 code shrinking and obfuscation
+            isMinifyEnabled = true
+
+            // Remove unused Android resources
+            isShrinkResources = true
+
+            // R8 optimization rules
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt")
+            )
+
+            // Keep existing signing configuration
             signingConfig = signingConfigs.getByName("debug")
         }
     }
