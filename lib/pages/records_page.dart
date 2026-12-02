@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:google_mobile_ads/google_mobile_ads.dart';
 
 import '../constants/app_colors.dart';
 import '../constants/picture_options.dart';
@@ -18,6 +19,35 @@ class RecordsPage extends StatefulWidget {
 class _RecordsPageState extends State<RecordsPage> {
   final RecordService _recordService = RecordService();
 
+  // =====================================
+  // AdMob バナー広告設定
+  // =====================================
+
+  // バナー広告の表示・非表示設定
+  //
+  // true  : バナー広告を表示する
+  // false : バナー広告を非表示にする
+  static const bool _showBannerAd = true;
+
+  // Google公式テスト用アンカー型アダプティブバナー広告ID
+  // 本番広告ユニットIDには変更しないこと
+  static const String _testBannerAdUnitId =
+      'ca-app-pub-3940256099942544/9214589741';
+
+  // 広告読み込み前に確保する最低高さ
+  static const double _reservedAdHeight = 50.0;
+
+  // アンカー型アダプティブバナー広告サイズ
+  AnchoredAdaptiveBannerAdSize? _bannerAdSize;
+
+  BannerAd? _bannerAd;
+
+  bool _isBannerAdLoaded = false;
+
+  // =====================================
+  // 記録データ
+  // =====================================
+
   /// 保存されているすべての記録
   List<PuzzleRecord> _records = [];
 
@@ -30,13 +60,218 @@ class _RecordsPageState extends State<RecordsPage> {
   /// 読み込みエラーメッセージ
   String? _errorMessage;
 
+  // =====================================
+  // 初期化
+  // =====================================
+
   @override
   void initState() {
     super.initState();
+
     _loadRecords();
+
+    // バナー広告が有効な場合のみ読み込む
+    if (_showBannerAd) {
+      // Records画面の初期表示後に広告を読み込む
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        _loadBannerAd();
+      });
+    }
   }
 
-  /// 保存されている記録を取得
+  // =====================================
+  // アンカー型アダプティブバナー広告読み込み
+  // =====================================
+
+  /// アンカー型アダプティブバナーを読み込む
+  Future<void> _loadBannerAd() async {
+    if (!mounted || !_showBannerAd) return;
+
+    try {
+      // =====================================
+      // 画面幅を取得
+      // =====================================
+
+      // MediaQueryから端末の画面幅を取得
+      // 単位はdp
+      final int width =
+          MediaQuery.sizeOf(context).width.truncate();
+
+      if (width <= 0) {
+        return;
+      }
+
+      // =====================================
+      // Adaptive Bannerサイズを取得
+      // =====================================
+
+      // 画面幅と現在の画面向きに合わせた
+      // アンカー型アダプティブバナーサイズを取得
+      final AnchoredAdaptiveBannerAdSize? size =
+          // ignore: deprecated_member_use
+          await AdSize.getCurrentOrientationAnchoredAdaptiveBannerAdSize(
+        width,
+      );
+
+      if (!mounted) return;
+
+      // サイズ取得失敗
+      if (size == null) {
+        debugPrint(
+          'Records banner ad size could not be obtained.',
+        );
+        return;
+      }
+
+      // =====================================
+      // 取得した広告サイズを保存
+      // =====================================
+
+      setState(() {
+        _bannerAdSize = size;
+      });
+
+      // =====================================
+      // BannerAd生成
+      // =====================================
+
+      final BannerAd bannerAd = BannerAd(
+        adUnitId: _testBannerAdUnitId,
+        size: size,
+        request: const AdRequest(),
+        listener: BannerAdListener(
+          // ===================================
+          // 広告読み込み成功
+          // ===================================
+
+          onAdLoaded: (Ad ad) {
+            if (!mounted) {
+              ad.dispose();
+              return;
+            }
+
+            setState(() {
+              _bannerAd = ad as BannerAd;
+              _isBannerAdLoaded = true;
+            });
+
+            debugPrint(
+              'Records banner ad loaded successfully.',
+            );
+
+            debugPrint(
+              'Records banner ad size: '
+              '${size.width} x ${size.height} dp',
+            );
+          },
+
+          // ===================================
+          // 広告読み込み失敗
+          // ===================================
+
+          onAdFailedToLoad: (
+            Ad ad,
+            LoadAdError error,
+          ) {
+            debugPrint(
+              'Records banner ad failed to load: $error',
+            );
+
+            // 失敗した広告を解放
+            ad.dispose();
+
+            if (!mounted) return;
+
+            setState(() {
+              _bannerAd = null;
+              _isBannerAdLoaded = false;
+
+              // 取得済みの広告サイズは維持する
+              // 広告枠が突然消えることを防ぐ
+            });
+          },
+
+          // ===================================
+          // 広告クリック
+          // ===================================
+
+          onAdClicked: (Ad ad) {
+            // 現時点では追加処理なし
+          },
+
+          // ===================================
+          // 広告表示
+          // ===================================
+
+          onAdOpened: (Ad ad) {
+            // 現時点では追加処理なし
+          },
+
+          // ===================================
+          // 広告を閉じた
+          // ===================================
+
+          onAdClosed: (Ad ad) {
+            // バナー広告では通常使用しない
+          },
+
+          // ===================================
+          // インプレッション
+          // ===================================
+
+          onAdImpression: (Ad ad) {
+            // 現時点では追加処理なし
+          },
+        ),
+      );
+
+      // 広告オブジェクトを保存
+      _bannerAd = bannerAd;
+
+      // =====================================
+      // 広告読み込み開始
+      // =====================================
+
+      await bannerAd.load();
+
+      if (!mounted) {
+        bannerAd.dispose();
+      }
+    } catch (e) {
+      debugPrint(
+        'Records banner ad initialization failed: $e',
+      );
+
+      if (!mounted) return;
+
+      _bannerAd?.dispose();
+
+      setState(() {
+        _bannerAd = null;
+        _bannerAdSize = null;
+        _isBannerAdLoaded = false;
+      });
+    }
+  }
+
+  // =====================================
+  // Dispose
+  // =====================================
+
+  @override
+  void dispose() {
+    // バナー広告のリソースを解放
+    _bannerAd?.dispose();
+
+    _bannerAd = null;
+
+    super.dispose();
+  }
+
+  // =====================================
+  // 保存されている記録を取得
+  // =====================================
+
   Future<void> _loadRecords() async {
     setState(() {
       _isLoading = true;
@@ -68,6 +303,10 @@ class _RecordsPageState extends State<RecordsPage> {
     }
   }
 
+  // =====================================
+  // 記録の絞り込み・並び替え
+  // =====================================
+
   /// 選択中のゲームタイプに対応する記録を取得
   List<PuzzleRecord> get _filteredRecords {
     final records = _records
@@ -95,6 +334,10 @@ class _RecordsPageState extends State<RecordsPage> {
     return records;
   }
 
+  // =====================================
+  // 表示用データ
+  // =====================================
+
   /// 秒数を mm:ss 形式に変換
   String _formatTime(int seconds) {
     final minutes = seconds ~/ 60;
@@ -118,6 +361,10 @@ class _RecordsPageState extends State<RecordsPage> {
 
     return 'Unknown Picture';
   }
+
+  // =====================================
+  // Number / Picture 切り替え
+  // =====================================
 
   /// Number / Picture 切り替えボタン
   Widget _buildGameTypeSelector() {
@@ -182,6 +429,10 @@ class _RecordsPageState extends State<RecordsPage> {
     );
   }
 
+  // =====================================
+  // 記録一覧
+  // =====================================
+
   /// 記録一覧
   Widget _buildRecordList() {
     final records = _filteredRecords;
@@ -202,6 +453,10 @@ class _RecordsPageState extends State<RecordsPage> {
       },
     );
   }
+
+  // =====================================
+  // 記録カード
+  // =====================================
 
   /// 記録カード
   Widget _buildRecordCard(PuzzleRecord record) {
@@ -316,6 +571,10 @@ class _RecordsPageState extends State<RecordsPage> {
     );
   }
 
+  // =====================================
+  // 記録数値の表示
+  // =====================================
+
   /// 記録数値の表示
   Widget _buildRecordValue({
     required String label,
@@ -343,6 +602,10 @@ class _RecordsPageState extends State<RecordsPage> {
       ],
     );
   }
+
+  // =====================================
+  // 記録がない場合の表示
+  // =====================================
 
   /// 記録がない場合の表示
   Widget _buildEmptyMessage() {
@@ -386,6 +649,10 @@ class _RecordsPageState extends State<RecordsPage> {
     );
   }
 
+  // =====================================
+  // 読み込みエラー表示
+  // =====================================
+
   /// 読み込みエラー表示
   Widget _buildErrorMessage() {
     return Center(
@@ -416,10 +683,76 @@ class _RecordsPageState extends State<RecordsPage> {
     );
   }
 
+  // =====================================
+  // AdMob バナー広告表示
+  // =====================================
+
+  /// バナー広告を表示する
+  Widget _buildBannerAd() {
+    // =====================================
+    // 広告サイズ取得前
+    // =====================================
+
+    // 広告サイズ取得前も50dpの領域を確保
+    if (_bannerAdSize == null) {
+      return const SizedBox(
+        width: double.infinity,
+        height: _reservedAdHeight,
+      );
+    }
+
+    // =====================================
+    // 広告サイズ取得後
+    // =====================================
+
+    final double adWidth =
+        _bannerAdSize!.width.toDouble();
+
+    final double adHeight =
+        _bannerAdSize!.height.toDouble();
+
+    // =====================================
+    // 広告読み込み中・読み込み失敗
+    // =====================================
+
+    // 広告サイズ分の領域を確保
+    if (!_isBannerAdLoaded || _bannerAd == null) {
+      return SizedBox(
+        width: double.infinity,
+        height: adHeight,
+      );
+    }
+
+    // =====================================
+    // 広告読み込み完了後
+    // =====================================
+
+    // 画面幅いっぱいの広告コンテナ内に
+    // 取得したAdaptive Bannerを表示
+    return SizedBox(
+      width: double.infinity,
+      height: adHeight,
+      child: Center(
+        child: SizedBox(
+          width: adWidth,
+          height: adHeight,
+          child: AdWidget(
+            ad: _bannerAd!,
+          ),
+        ),
+      ),
+    );
+  }
+
+  // =====================================
+  // Build
+  // =====================================
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: AppColors.background,
+
       appBar: AppBar(
         backgroundColor: AppColors.background,
         foregroundColor: AppColors.primary,
@@ -432,6 +765,7 @@ class _RecordsPageState extends State<RecordsPage> {
           ),
         ),
       ),
+
       body: SafeArea(
         child: RefreshIndicator(
           onRefresh: _loadRecords,
@@ -470,6 +804,22 @@ class _RecordsPageState extends State<RecordsPage> {
           ),
         ),
       ),
+
+      // =====================================
+      // AdMob バナー広告
+      // =====================================
+
+      // trueの場合のみ広告領域を表示
+      // falseの場合は広告領域自体を表示しない
+      bottomNavigationBar: _showBannerAd
+          ? SafeArea(
+              top: false,
+              child: SizedBox(
+                width: double.infinity,
+                child: _buildBannerAd(),
+              ),
+            )
+          : null,
     );
   }
 }

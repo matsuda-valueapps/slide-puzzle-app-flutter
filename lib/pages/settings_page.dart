@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:google_mobile_ads/google_mobile_ads.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 
 import '../constants/app_colors.dart';
@@ -24,6 +25,35 @@ class _SettingsPageState extends State<SettingsPage> {
 
   final RecordService _recordService =
       RecordService();
+
+  // =====================================
+  // AdMob バナー広告設定
+  // =====================================
+
+  /// バナー広告の表示・非表示設定
+  ///
+  /// true  : バナー広告を表示する
+  /// false : バナー広告を非表示にする
+  static const bool _showBannerAd = true;
+
+  /// Google公式テスト用アンカー型アダプティブバナー広告ID
+  /// 本番広告ユニットIDには変更しないこと
+  static const String _testBannerAdUnitId =
+      'ca-app-pub-3940256099942544/9214589741';
+
+  /// 広告読み込み前に確保する最低高さ
+  static const double _reservedAdHeight = 50.0;
+
+  /// アンカー型アダプティブバナー広告サイズ
+  AnchoredAdaptiveBannerAdSize? _bannerAdSize;
+
+  BannerAd? _bannerAd;
+
+  bool _isBannerAdLoaded = false;
+
+  // =====================================
+  // 初期化
+  // =====================================
 
   /// 現在のアプリ設定
   AppSettings _settings = const AppSettings();
@@ -53,9 +83,272 @@ class _SettingsPageState extends State<SettingsPage> {
   @override
   void initState() {
     super.initState();
+
     _loadSettings();
     _loadAppVersion();
+
+    // バナー広告が有効な場合のみ読み込む
+    if (_showBannerAd) {
+      // Settings画面の初期表示後に広告を読み込む
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        _loadBannerAd();
+      });
+    }
   }
+
+  // =====================================
+  // アンカー型アダプティブバナー広告読み込み
+  // =====================================
+
+  /// アンカー型アダプティブバナーを読み込む
+  Future<void> _loadBannerAd() async {
+    if (!mounted || !_showBannerAd) return;
+
+    try {
+      // =====================================
+      // 画面幅を取得
+      // =====================================
+
+      // MediaQueryから端末の画面幅を取得
+      // 単位はdp
+      final int width =
+          MediaQuery.sizeOf(context).width.truncate();
+
+      if (width <= 0) {
+        return;
+      }
+
+      // =====================================
+      // Adaptive Bannerサイズを取得
+      // =====================================
+
+      // 画面幅と現在の画面向きに合わせた
+      // アンカー型アダプティブバナーサイズを取得
+      final AnchoredAdaptiveBannerAdSize? size =
+          // ignore: deprecated_member_use
+          await AdSize.getCurrentOrientationAnchoredAdaptiveBannerAdSize(
+        width,
+      );
+
+      if (!mounted) return;
+
+      // サイズ取得失敗
+      if (size == null) {
+        debugPrint(
+          'Settings banner ad size could not be obtained.',
+        );
+        return;
+      }
+
+      // =====================================
+      // 取得した広告サイズを保存
+      // =====================================
+
+      setState(() {
+        _bannerAdSize = size;
+      });
+
+      // =====================================
+      // BannerAd生成
+      // =====================================
+
+      final BannerAd bannerAd = BannerAd(
+        adUnitId: _testBannerAdUnitId,
+        size: size,
+        request: const AdRequest(),
+        listener: BannerAdListener(
+          // ===================================
+          // 広告読み込み成功
+          // ===================================
+
+          onAdLoaded: (Ad ad) {
+            if (!mounted) {
+              ad.dispose();
+              return;
+            }
+
+            setState(() {
+              _bannerAd = ad as BannerAd;
+              _isBannerAdLoaded = true;
+            });
+
+            debugPrint(
+              'Settings banner ad loaded successfully.',
+            );
+
+            debugPrint(
+              'Settings banner ad size: '
+              '${size.width} x ${size.height} dp',
+            );
+          },
+
+          // ===================================
+          // 広告読み込み失敗
+          // ===================================
+
+          onAdFailedToLoad: (
+            Ad ad,
+            LoadAdError error,
+          ) {
+            debugPrint(
+              'Settings banner ad failed to load: $error',
+            );
+
+            // 失敗した広告を解放
+            ad.dispose();
+
+            if (!mounted) return;
+
+            setState(() {
+              _bannerAd = null;
+              _isBannerAdLoaded = false;
+
+              // 取得済みの広告サイズは維持する
+              // 広告枠が突然消えることを防ぐ
+            });
+          },
+
+          // ===================================
+          // 広告クリック
+          // ===================================
+
+          onAdClicked: (Ad ad) {
+            // 現時点では追加処理なし
+          },
+
+          // ===================================
+          // 広告表示
+          // ===================================
+
+          onAdOpened: (Ad ad) {
+            // 現時点では追加処理なし
+          },
+
+          // ===================================
+          // 広告を閉じた
+          // ===================================
+
+          onAdClosed: (Ad ad) {
+            // バナー広告では通常使用しない
+          },
+
+          // ===================================
+          // インプレッション
+          // ===================================
+
+          onAdImpression: (Ad ad) {
+            // 現時点では追加処理なし
+          },
+        ),
+      );
+
+      // 広告オブジェクトを保存
+      _bannerAd = bannerAd;
+
+      // =====================================
+      // 広告読み込み開始
+      // =====================================
+
+      await bannerAd.load();
+
+      if (!mounted) {
+        bannerAd.dispose();
+      }
+    } catch (e) {
+      debugPrint(
+        'Settings banner ad initialization failed: $e',
+      );
+
+      if (!mounted) return;
+
+      _bannerAd?.dispose();
+
+      setState(() {
+        _bannerAd = null;
+        _bannerAdSize = null;
+        _isBannerAdLoaded = false;
+      });
+    }
+  }
+
+  // =====================================
+  // AdMob バナー広告表示
+  // =====================================
+
+  /// バナー広告を表示する
+  Widget _buildBannerAd() {
+    // =====================================
+    // 広告サイズ取得前
+    // =====================================
+
+    // 広告サイズ取得前も50dpの領域を確保
+    if (_bannerAdSize == null) {
+      return const SizedBox(
+        width: double.infinity,
+        height: _reservedAdHeight,
+      );
+    }
+
+    // =====================================
+    // 広告サイズ取得後
+    // =====================================
+
+    final double adWidth =
+        _bannerAdSize!.width.toDouble();
+
+    final double adHeight =
+        _bannerAdSize!.height.toDouble();
+
+    // =====================================
+    // 広告読み込み中・読み込み失敗
+    // =====================================
+
+    // 広告サイズ分の領域を確保
+    if (!_isBannerAdLoaded || _bannerAd == null) {
+      return SizedBox(
+        width: double.infinity,
+        height: adHeight,
+      );
+    }
+
+    // =====================================
+    // 広告読み込み完了後
+    // =====================================
+
+    // 画面幅いっぱいの広告コンテナ内に
+    // 取得したAdaptive Bannerを表示
+    return SizedBox(
+      width: double.infinity,
+      height: adHeight,
+      child: Center(
+        child: SizedBox(
+          width: adWidth,
+          height: adHeight,
+          child: AdWidget(
+            ad: _bannerAd!,
+          ),
+        ),
+      ),
+    );
+  }
+
+  // =====================================
+  // Dispose
+  // =====================================
+
+  @override
+  void dispose() {
+    // バナー広告のリソースを解放
+    _bannerAd?.dispose();
+
+    _bannerAd = null;
+
+    super.dispose();
+  }
+
+  // =====================================
+  // アプリ設定読み込み
+  // =====================================
 
   /// 保存されているアプリ設定を読み込む
   Future<void> _loadSettings() async {
@@ -112,6 +405,10 @@ class _SettingsPageState extends State<SettingsPage> {
     }
   }
 
+  // =====================================
+  // Sound Effects 設定
+  // =====================================
+
   /// Sound Effects の設定を変更・保存する
   Future<void> _updateSoundEffects(bool enabled) async {
     if (_isSaving ||
@@ -163,6 +460,10 @@ class _SettingsPageState extends State<SettingsPage> {
       }
     }
   }
+
+  // =====================================
+  // Vibration 設定
+  // =====================================
 
   /// Vibration の設定を変更・保存する
   Future<void> _updateVibration(bool enabled) async {
@@ -216,6 +517,10 @@ class _SettingsPageState extends State<SettingsPage> {
     }
   }
 
+  // =====================================
+  // Records エクスポート
+  // =====================================
+
   /// RecordsをJSONファイルにエクスポートする
   Future<void> _exportRecords() async {
     if (_isBackupProcessing ||
@@ -262,6 +567,10 @@ class _SettingsPageState extends State<SettingsPage> {
       }
     }
   }
+
+  // =====================================
+  // Records インポート
+  // =====================================
 
   /// Recordsのインポートを実行する
   Future<void> _importRecords() async {
@@ -350,6 +659,10 @@ class _SettingsPageState extends State<SettingsPage> {
       }
     }
   }
+
+  // =====================================
+  // Records 復元確認ダイアログ
+  // =====================================
 
   /// Recordsの復元前に確認ダイアログを表示する
   Future<bool?> _showImportConfirmationDialog() {
@@ -516,6 +829,10 @@ class _SettingsPageState extends State<SettingsPage> {
     );
   }
 
+  // =====================================
+  // メッセージ表示
+  // =====================================
+
   /// エラーメッセージを表示する
   void _showErrorMessage(String message) {
     ScaffoldMessenger.of(context).showSnackBar(
@@ -535,6 +852,10 @@ class _SettingsPageState extends State<SettingsPage> {
       ),
     );
   }
+
+  // =====================================
+  // 設定項目のカード
+  // =====================================
 
   /// 設定項目のカード
   Widget _buildSettingCard({
@@ -585,6 +906,10 @@ class _SettingsPageState extends State<SettingsPage> {
     );
   }
 
+  // =====================================
+  // App Version
+  // =====================================
+
   /// App Version のカード
   Widget _buildVersionCard() {
     return Container(
@@ -628,6 +953,10 @@ class _SettingsPageState extends State<SettingsPage> {
       ),
     );
   }
+
+  // =====================================
+  // Backup / Restore Records
+  // =====================================
 
   /// Save Records / Restore Records のカード
   Widget _buildBackupActionCard({
@@ -697,6 +1026,10 @@ class _SettingsPageState extends State<SettingsPage> {
     );
   }
 
+  // =====================================
+  // 設定読み込みエラー表示
+  // =====================================
+
   /// 設定読み込みエラー表示
   Widget _buildErrorMessage() {
     return Container(
@@ -739,6 +1072,10 @@ class _SettingsPageState extends State<SettingsPage> {
     );
   }
 
+  // =====================================
+  // Build
+  // =====================================
+
   @override
   Widget build(BuildContext context) {
     final isBusy =
@@ -746,6 +1083,7 @@ class _SettingsPageState extends State<SettingsPage> {
 
     return Scaffold(
       backgroundColor: AppColors.background,
+
       appBar: AppBar(
         backgroundColor: AppColors.background,
         foregroundColor: AppColors.primary,
@@ -758,6 +1096,7 @@ class _SettingsPageState extends State<SettingsPage> {
           ),
         ),
       ),
+
       body: SafeArea(
         child: SingleChildScrollView(
           padding: const EdgeInsets.all(16),
@@ -831,6 +1170,22 @@ class _SettingsPageState extends State<SettingsPage> {
           ),
         ),
       ),
+
+      // =====================================
+      // AdMob バナー広告
+      // =====================================
+
+      // trueの場合のみ広告領域を表示
+      // falseの場合は広告領域自体を表示しない
+      bottomNavigationBar: _showBannerAd
+          ? SafeArea(
+              top: false,
+              child: SizedBox(
+                width: double.infinity,
+                child: _buildBannerAd(),
+              ),
+            )
+          : null,
     );
   }
 }

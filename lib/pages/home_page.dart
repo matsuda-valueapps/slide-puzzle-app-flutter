@@ -36,6 +36,12 @@ class _HomePageState extends State<HomePage> {
   // AdMob バナー広告設定
   // =====================================
 
+  // バナー広告の表示・非表示設定
+  //
+  // true  : バナー広告を表示する
+  // false : バナー広告を非表示にする
+  static const bool _showBannerAd = true;
+
   // Google公式テスト用アンカー型アダプティブバナー広告ID
   // 本番広告ユニットIDには変更しないこと
   static const String _testBannerAdUnitId =
@@ -59,10 +65,13 @@ class _HomePageState extends State<HomePage> {
   void initState() {
     super.initState();
 
-    // Home画面の初期表示後に広告を読み込む
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      _loadBannerAd();
-    });
+    // バナー広告が有効な場合のみ読み込む
+    if (_showBannerAd) {
+      // Home画面の初期表示後に広告を読み込む
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        _loadBannerAd();
+      });
+    }
   }
 
   // =====================================
@@ -71,7 +80,7 @@ class _HomePageState extends State<HomePage> {
 
   /// アンカー型アダプティブバナーを読み込む
   Future<void> _loadBannerAd() async {
-    if (!mounted) return;
+    if (!mounted || !_showBannerAd) return;
 
     try {
       // =====================================
@@ -93,13 +102,8 @@ class _HomePageState extends State<HomePage> {
 
       // 画面幅と現在の画面向きに合わせた
       // アンカー型アダプティブバナーサイズを取得
-      //
-      // google_mobile_ads 9.2.0では非推奨APIのため、
-      // この箇所だけ警告を抑制する。
-      // 以前の「パチスロ収支」と同じAPIを使用する。
-
       final AnchoredAdaptiveBannerAdSize? size =
-      // ignore: deprecated_member_use      
+          // ignore: deprecated_member_use
           await AdSize.getCurrentOrientationAnchoredAdaptiveBannerAdSize(
         width,
       );
@@ -601,15 +605,18 @@ class _HomePageState extends State<HomePage> {
         // =====================================
         // AdMob バナー広告
         // =====================================
-        // Androidのシステムナビゲーションバーの上に表示
-        // 画面幅いっぱいの広告領域を確保
-        bottomNavigationBar: SafeArea(
-          top: false,
-          child: SizedBox(
-            width: double.infinity,
-            child: _buildBannerAd(),
-          ),
-        ),
+
+        // trueの場合のみ広告領域を表示
+        // falseの場合は広告領域自体を表示しない
+        bottomNavigationBar: _showBannerAd
+            ? SafeArea(
+                top: false,
+                child: SizedBox(
+                  width: double.infinity,
+                  child: _buildBannerAd(),
+                ),
+              )
+            : null,
       ),
     );
   }
