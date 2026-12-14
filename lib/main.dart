@@ -17,10 +17,43 @@ import 'services/puzzle_save_service.dart';
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
-  // Google Mobile Ads SDKを初期化
-  await MobileAds.instance.initialize();
+  // Google Mobile Ads SDKの初期化を開始
+  // 初期化完了は待たずにアプリ画面の表示へ進む
+  final Future<bool> adMobInitialization =
+      _initializeAdMob();
 
-  runApp(const MyApp());
+  runApp(
+    MyApp(
+      adMobInitialization: adMobInitialization,
+    ),
+  );
+}
+
+/// Google Mobile Ads SDKを初期化する
+///
+/// 初期化成功時はtrue、失敗時はfalseを返す。
+/// エラーをここで処理することで、
+/// 初期化失敗によってアプリ起動が妨げられることを防ぐ。
+Future<bool> _initializeAdMob() async {
+  try {
+    await MobileAds.instance.initialize();
+
+    debugPrint(
+      '[AdMob] Initialization completed successfully.',
+    );
+
+    return true;
+  } catch (error, stackTrace) {
+    debugPrint(
+      '[AdMob] Initialization failed: $error',
+    );
+
+    debugPrint(
+      '[AdMob] StackTrace: $stackTrace',
+    );
+
+    return false;
+  }
 }
 
 /// Lora Bold（700）を適用したTextThemeを生成する
@@ -77,7 +110,13 @@ TextTheme _buildLoraTextTheme() {
 }
 
 class MyApp extends StatelessWidget {
-  const MyApp({super.key});
+  const MyApp({
+    super.key,
+    required this.adMobInitialization,
+  });
+
+  /// AdMob SDKの初期化状態
+  final Future<bool> adMobInitialization;
 
   @override
   Widget build(BuildContext context) {
@@ -170,7 +209,10 @@ class MyApp extends StatelessWidget {
 
         useMaterial3: true,
       ),
-      home: const MainPage(),
+
+      home: MainPage(
+        adMobInitialization: adMobInitialization,
+      ),
     );
   }
 }
@@ -196,7 +238,13 @@ class _NoPageTransitionsBuilder
 }
 
 class MainPage extends StatefulWidget {
-  const MainPage({super.key});
+  const MainPage({
+    super.key,
+    required this.adMobInitialization,
+  });
+
+  /// AdMob SDKの初期化状態
+  final Future<bool> adMobInitialization;
 
   @override
   State<MainPage> createState() => _MainPageState();
@@ -491,7 +539,9 @@ class _MainPageState extends State<MainPage> {
     Navigator.of(context).push(
       MaterialPageRoute(
         builder: (context) {
-          return const RecordsPage();
+          return RecordsPage(
+            adMobInitialization: widget.adMobInitialization,
+          );
         },
       ),
     );
@@ -502,7 +552,9 @@ class _MainPageState extends State<MainPage> {
     Navigator.of(context).push(
       MaterialPageRoute(
         builder: (context) {
-          return const SettingsPage();
+          return SettingsPage(
+            adMobInitialization: widget.adMobInitialization,
+          );
         },
       ),
     );
@@ -525,6 +577,8 @@ class _MainPageState extends State<MainPage> {
   @override
   Widget build(BuildContext context) {
     return HomePage(
+      // AdMob SDKの初期化状態をHomePageへ渡す
+      adMobInitialization: widget.adMobInitialization,
       onNewGame: _openGameSelect,
       onContinue: _continueGame,
       onRecords: _openRecords,

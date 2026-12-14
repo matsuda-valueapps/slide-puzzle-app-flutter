@@ -10,7 +10,13 @@ import '../services/record_service.dart';
 
 /// アプリ全体の設定を変更する画面
 class SettingsPage extends StatefulWidget {
-  const SettingsPage({super.key});
+  const SettingsPage({
+    super.key,
+    required this.adMobInitialization,
+  });
+
+  /// AdMob SDKの初期化状態
+  final Future<bool> adMobInitialization;
 
   @override
   State<SettingsPage> createState() => _SettingsPageState();
@@ -105,6 +111,23 @@ class _SettingsPageState extends State<SettingsPage> {
     if (!mounted || !_showBannerAd) return;
 
     try {
+      // =====================================
+      // AdMob SDKの初期化完了を待つ
+      // =====================================
+
+      final bool isInitialized =
+          await widget.adMobInitialization;
+
+      if (!mounted) return;
+
+      if (!isInitialized) {
+        debugPrint(
+          'Settings banner ad skipped because AdMob SDK '
+          'initialization failed.',
+        );
+        return;
+      }
+
       // =====================================
       // 画面幅を取得
       // =====================================

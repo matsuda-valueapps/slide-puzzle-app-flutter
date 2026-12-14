@@ -19,12 +19,16 @@ class HomePage extends StatefulWidget {
   /// Settings ボタンの処理
   final VoidCallback onSettings;
 
+  /// AdMob SDKの初期化完了通知
+  final Future<bool> adMobInitialization;
+
   const HomePage({
     super.key,
     required this.onNewGame,
     required this.onContinue,
     required this.onRecords,
     required this.onSettings,
+    required this.adMobInitialization,
   });
 
   @override
@@ -83,6 +87,25 @@ class _HomePageState extends State<HomePage> {
     if (!mounted || !_showBannerAd) return;
 
     try {
+      // =====================================
+      // AdMob SDK初期化完了を待機
+      // =====================================
+
+      // main.dartで開始したAdMob SDKの初期化完了を待つ
+      final bool isInitialized =
+          await widget.adMobInitialization;
+
+      if (!mounted) return;
+
+      // 初期化に失敗した場合は広告を読み込まない
+      if (!isInitialized) {
+        debugPrint(
+          'Home banner ad skipped because AdMob SDK '
+          'initialization failed.',
+        );
+        return;
+      }
+
       // =====================================
       // 画面幅を取得
       // =====================================

@@ -10,7 +10,13 @@ import '../services/record_service.dart';
 
 /// ベスト記録を表示する画面
 class RecordsPage extends StatefulWidget {
-  const RecordsPage({super.key});
+  const RecordsPage({
+    super.key,
+    required this.adMobInitialization,
+  });
+
+  /// AdMob SDKの初期化状態
+  final Future<bool> adMobInitialization;
 
   @override
   State<RecordsPage> createState() => _RecordsPageState();
@@ -88,6 +94,25 @@ class _RecordsPageState extends State<RecordsPage> {
     if (!mounted || !_showBannerAd) return;
 
     try {
+      // =====================================
+      // AdMob SDK初期化完了を待機
+      // =====================================
+
+      // main.dartで開始したAdMob SDKの初期化完了を待つ
+      final bool isInitialized =
+          await widget.adMobInitialization;
+
+      if (!mounted) return;
+
+      // 初期化に失敗した場合は広告を読み込まない
+      if (!isInitialized) {
+        debugPrint(
+          'Records banner ad skipped because AdMob SDK '
+          'initialization failed.',
+        );
+        return;
+      }
+
       // =====================================
       // 画面幅を取得
       // =====================================
