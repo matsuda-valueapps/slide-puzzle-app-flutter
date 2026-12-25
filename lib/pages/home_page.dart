@@ -686,7 +686,7 @@ class _SlidePuzzleLogo extends StatelessWidget {
             // Pictureモードで使用している画像
             // 角丸なしで表示
             Image.asset(
-              'assets/images/picture_001.jpg',
+              'assets/images/picture_020.jpg',
               fit: BoxFit.cover,
             ),
 
